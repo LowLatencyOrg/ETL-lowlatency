@@ -83,7 +83,8 @@ db = connection.MySQLConnection(
     port=3306,
     user="script_python",
     passwd="Sptech#2026",
-    database="lowLatency"
+    database="lowLatency",
+    autocommit=True  # só faz SELECT: sem isso a transação fica aberta e trava o banco
 )
 
 cursor = db.cursor()
@@ -111,7 +112,7 @@ Data da última versão: 28-10-2026
 fk_empresa = 1
 
 def buscar_servers_empresa(fk_empresa: int) -> list[int]:
-        sql = "SELECT id_servidor FROM servidor WHERE fk_empresa = %s"
+        sql = "SELECT id_servidor FROM servidor WHERE fk_empresa = %s AND fk_status = 1"
         cursor.execute(sql, (fk_empresa,))
         return[linha[0] for linha in cursor.fetchall()]
 
@@ -160,6 +161,22 @@ def buscar_limites_servidor(cursor, server_id: int) -> dict[int, tuple[float, fl
 
     return limites
 
+def servidor_ativo(cursor, server_id: int) -> bool:
+    cursor.execute("SELECT fk_status FROM servidor WHERE id_servidor = %s", (server_id,))
+    linha = cursor.fetchone()
+    return linha is not None and linha[0] == 1
+
+def buscar_metricas_ativas(cursor, server_id: int) -> set[tuple[int, int]]:
+    # (componente, métrica) cadastrados e ativos para o servidor.
+    # Gravar leitura de algo que não está aqui quebra a FK de leitura.
+    sql = """
+        SELECT fk_componente, fk_metrica
+        FROM servidor_componente_metrica
+        WHERE fk_servidor = %s AND ativo = TRUE
+    """
+    cursor.execute(sql, (server_id,))
+    return {(linha[0], linha[1]) for linha in cursor.fetchall()}
+
 def menuCaptura(fk_servidor, fk_empresa=1):
     db_local = connection.MySQLConnection(
         host="127.0.0.1",
@@ -175,8 +192,16 @@ def menuCaptura(fk_servidor, fk_empresa=1):
 
     try:
         while True:
-            limites = buscar_limites_servidor(cursor_local, fk_servidor)
             try:
+                if not servidor_ativo(cursor_local, fk_servidor):
+                    db_local.commit()  # encerra a transação do SELECT
+                    print(f"[Srv #{fk_servidor}] inativo ou excluído: captura pausada.")
+                    t.sleep(10)
+                    continue
+
+                limites = buscar_limites_servidor(cursor_local, fk_servidor)
+                metricas_ativas = buscar_metricas_ativas(cursor_local, fk_servidor)
+
                 iops_t2 = p.disk_io_counters()
                 tempo_t2 = t.time()
 
@@ -282,6 +307,9 @@ def menuCaptura(fk_servidor, fk_empresa=1):
                         elif valor > lim_alerta:
                             alerta = 2
 
+                    if (fk_componente, fk_metrica) not in metricas_ativas:
+                        continue  # componente/métrica não cadastrado ou desativado nesse servidor
+
                     comando_sql = """
                         INSERT INTO leitura 
                         (fk_servidor, fk_componente, fk_metrica, valor, fk_unidade_medida, dia_hora, fk_alerta) 
@@ -312,10 +340,6 @@ def menuCaptura(fk_servidor, fk_empresa=1):
                 print(f"[ERRO Srv #{fk_servidor}]: {erro}")
                 db_local.rollback()
                 t.sleep(3)
-            
-            except KeyboardInterrupt:
-                print("\nCaptura interrompida...\n")
-                break
     finally:
         cursor_local.close()
         db_local.close()
