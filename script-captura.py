@@ -79,7 +79,7 @@ def registrar_e_enviar_slack(
         print(f"[ERRO SLACK] Falha ao enviar para o Slack (registro salvo no MySQL): {erro}")
 
 db = connection.MySQLConnection(
-    host="127.0.0.1",
+    host="44.206.205.13",
     port=3306,
     user="script_python",
     passwd="Sptech#2026",
@@ -179,7 +179,7 @@ def buscar_metricas_ativas(cursor, server_id: int) -> set[tuple[int, int]]:
 
 def menuCaptura(fk_servidor, fk_empresa=1):
     db_local = connection.MySQLConnection(
-        host="127.0.0.1",
+        host="44.206.205.13",
         port=3306,
         user="script_python",
         passwd="Sptech#2026",
