@@ -14,7 +14,7 @@ except Exception:
     pass
 
 # Configurações do Slack
-SLACK_WEBHOOK_URL = os.getenv("SLACK_WEBHOOK_URL")
+SLACK_WEBHOOK_URL = os.getenv("")
 CANAL_SLACK = "#low-latency"
 COOLDOWN_SEGUNDOS = 300  
 ultimo_alerta = {}
