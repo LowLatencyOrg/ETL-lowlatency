@@ -3,16 +3,6 @@ LowLatency - Monitoramento contínuo de disponibilidade.
 Dependências:
     pip install mysql-connector-python reportlab python-dotenv
 
-Configuração opcional em .env:
-    DB_HOST=localhost
-    DB_PORT=3306
-    DB_USER=root
-    DB_PASSWORD=27102007
-    DB_NAME=lowLatency
-    FK_EMPRESA=1
-    INTERVALO_RELATORIO_SEGUNDOS=120
-    INTERVALO_MONITORAMENTO_SEGUNDOS=1
-    PASTA_RELATORIOS=relatorios
 
 Estrutura esperada:
     servidor(id_servidor, hostname, fk_empresa, fk_status)
@@ -37,11 +27,20 @@ from dotenv import load_dotenv
 
 load_dotenv()
 
+def variavel_obrigatoria(nome):
+    valor = os.getenv(nome)
+    if not valor:
+        raise RuntimeError(
+            f"Variável {nome} não configurada. Defina no arquivo .env."
+        )
+    return valor
+
+
 DB_CONFIG = {
-    "host": os.getenv("DB_HOST", "localhost"),
+    "host": variavel_obrigatoria("DB_HOST"),
     "port": int(os.getenv("DB_PORT", "3306")),
-    "user": os.getenv("DB_USER", "root"),
-    "password": os.getenv("DB_PASSWORD", "27102007"),
+    "user": variavel_obrigatoria("DB_USER"),
+    "password": variavel_obrigatoria("DB_PASSWORD"),
     "database": os.getenv("DB_NAME", "lowLatency"),
 }
 
