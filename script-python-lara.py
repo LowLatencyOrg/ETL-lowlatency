@@ -13,10 +13,19 @@ try:
 except Exception:
     pass
 
-# Configurações do Slack
-SLACK_WEBHOOK_URL = os.getenv("")
+
+DB_CONFIG = {
+    "host": os.getenv("DB_HOST", "localhost"),
+    "port": int(os.getenv("DB_PORT", "3306")),
+    "user": os.getenv("DB_USER"),
+    "passwd": os.getenv("DB_PASSWORD"),
+    "database": os.getenv("DB_NAME", "lowLatency"),
+}
+
+
+SLACK_WEBHOOK_URL = os.getenv("SLACK_WEBHOOK_URL")
 CANAL_SLACK = "#low-latency"
-COOLDOWN_SEGUNDOS = 300  
+COOLDOWN_SEGUNDOS = 300 
 ultimo_alerta = {}
 
 METRICAS_INFO = {
@@ -52,7 +61,6 @@ def registrar_e_enviar_slack(
     componente, metrica, unidade = METRICAS_INFO.get(indice_metrica, ("Sistema", "Metrica", ""))
     status = "CRITICO" if nivel_alerta == 3 else "ALERTA"
 
-   
     titulo_db = f"[{status}] {componente} - {metrica}"[:45]
     conteudo_db = f"Srv #{fk_servidor}: {valor:.2f}{unidade} ({data_hora[11:]})"[:45]
     canal_db = CANAL_SLACK[:45]
@@ -63,7 +71,7 @@ def registrar_e_enviar_slack(
     """
     cursor.execute(sql_slack, (titulo_db, conteudo_db, canal_db, fk_empresa))
 
-   
+    
     if not SLACK_WEBHOOK_URL:
         print("[AVISO] SLACK_WEBHOOK_URL não configurada; alerta salvo apenas no banco.")
         return
@@ -84,13 +92,7 @@ def registrar_e_enviar_slack(
     except requests.RequestException as erro:
         print(f"[ERRO SLACK] Falha ao enviar para o Slack (registro salvo no MySQL): {erro}")
 
-db = connection.MySQLConnection(
-    host="localhost",
-    port=3306,
-    user="",
-    passwd="",
-    database="lowLatency"
-)
+db = connection.MySQLConnection(**DB_CONFIG)
 
 cursor = db.cursor()
 print("""\n
@@ -109,7 +111,7 @@ print("""\n
                                                                  █▒   
                                                                 ██    
 --------------------------------------------------------------------------
-Software de captura versão: 3.0 (Windows)
+Software de captura versão: 3.0 (Linux / Docker)
 Data da última versão: 28-10-2026
 --------------------------------------------------------------------------
 \n""")
@@ -167,16 +169,11 @@ def buscar_limites_servidor(cursor, server_id: int) -> dict[int, tuple[float, fl
     return limites
 
 def menuCaptura(fk_servidor, fk_empresa=1):
-    db_local = connection.MySQLConnection(
-        host="localhost",
-        port=3306,
-        user="root",
-        passwd="@Lwb170107",
-        database="lowLatency"
-    )
+    db_local = connection.MySQLConnection(**DB_CONFIG)
     cursor_local = db_local.cursor()
 
     iops_t1 = p.disk_io_counters()
+    iowait_t1 = getattr(p.cpu_times(), 'iowait', 0.0)
     tempo_t1 = t.time()
 
     try:
@@ -184,6 +181,7 @@ def menuCaptura(fk_servidor, fk_empresa=1):
             limites = buscar_limites_servidor(cursor_local, fk_servidor)
             try:
                 iops_t2 = p.disk_io_counters()
+                iowait_t2 = getattr(p.cpu_times(), 'iowait', 0.0)
                 tempo_t2 = t.time()
 
                 delta_tempo = tempo_t2 - tempo_t1
@@ -194,9 +192,9 @@ def menuCaptura(fk_servidor, fk_empresa=1):
                     mb_total = (bytes_leitura + bytes_escrita) / (1024 * 1024)
                     iops_total = mb_total / delta_tempo
 
-                    # Windows não tem iowait: usa o tempo de disco ocupado (ms) por segundo
-                    ms_io = (iops_t2.read_time - iops_t1.read_time) + (iops_t2.write_time - iops_t1.write_time)
-                    iowait_total = max(ms_io, 0) / 1000 / delta_tempo
+                    # IOWait: segundos de espera por disco (média por núcleo) a cada segundo
+                    nucleos = p.cpu_count() or 1
+                    iowait_total = max(iowait_t2 - iowait_t1, 0) / nucleos / delta_tempo
                 else:
                     iops_total = 0
                     iowait_total = 0
@@ -228,7 +226,7 @@ def menuCaptura(fk_servidor, fk_empresa=1):
                             alerta = 2
 
                     elif i == 2:
-                        valor = getattr(p.cpu_times_percent(), 'dpc', 0.0)  # Windows: DPC no lugar de softirq
+                        valor = getattr(p.cpu_times_percent(), 'softirq', 0.0)
                         fk_metrica = 2
                         fk_componente = 1
                         fk_unidade_medida = 1
@@ -239,7 +237,7 @@ def menuCaptura(fk_servidor, fk_empresa=1):
                             alerta = 2
 
                     elif i == 3:
-                        valor = iowait_total  
+                        valor = iowait_total
                         fk_metrica = 3
                         fk_componente = 1
                         fk_unidade_medida = 2
@@ -272,7 +270,7 @@ def menuCaptura(fk_servidor, fk_empresa=1):
                             alerta = 2
 
                     elif i == 6:
-                        valor = p.disk_usage('C:\\').percent  # Windows: disco C:
+                        valor = p.disk_usage('/').percent
                         fk_metrica = 1
                         fk_componente = 3
                         fk_unidade_medida = 1
@@ -312,6 +310,7 @@ def menuCaptura(fk_servidor, fk_empresa=1):
                             data_hora=f"{data_formatada} {hora_atual}"
                         )
                 iops_t1 = iops_t2
+                iowait_t1 = iowait_t2
                 tempo_t1 = tempo_t2
                 db_local.commit()
                 t.sleep(3)
