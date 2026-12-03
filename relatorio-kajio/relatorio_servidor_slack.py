@@ -53,11 +53,11 @@ def consultar_banco(args, inicio, fim):
     import mysql.connector
     from dotenv import load_dotenv
     load_dotenv()
-    if not os.getenv('DB_USER'):
+    if not os.getenv('DB_USER', 'script_python_ka'):
         raise ValueError('Defina DB_USER no .env ou no ambiente.')
-    conn = mysql.connector.connect(host=os.getenv('DB_HOST', '127.0.0.1'),
+    conn = mysql.connector.connect(host=os.getenv('DB_HOST', '44.206.205.13'),
         port=int(os.getenv('DB_PORT', '3306')), database=os.getenv('DB_NAME', 'lowLatency'),
-        user=os.environ['DB_USER'], password=os.getenv('DB_PASSWORD', ''), connection_timeout=10)
+        user=os.getenv('DB_USER', 'script_python_ka'), password=os.getenv('DB_PASSWORD', 'Sptech#2026'), connection_timeout=10)
     cursor = conn.cursor(dictionary=True)
     try:
         conn.start_transaction(consistent_snapshot=True, readonly=True)
