@@ -249,29 +249,26 @@ def correlacoes(series):
         b=g.resample('1min').agg(valor=('valor','mean'),n=('valor','size'),anormal=('anormal','mean'))
         minimo=max(1,math.ceil(60/s['intervalo']*.5))
         por_nome[nome]=b[b['n']>=minimo][['valor','anormal']]
-    regras=[('iowait','iops','Espera por I/O e atividade de disco','Possível pressão no subsistema de armazenamento. Verificar latência e fila de I/O.'),
-            ('ram','swap','RAM e SWAP','Possível pressão de memória. Verificar memória disponível e paginação.'),
-            ('softirq','recebidos','SoftIRQ e dados recebidos','Possível sobrecarga de processamento de rede. Verificar interrupções e interfaces.'),
-            ('softirq','enviados','SoftIRQ e dados enviados','Possível sobrecarga de processamento de rede. Verificar interrupções e interfaces.'),
-            ('recebidos','perdas','Dados recebidos e perdas','Possível congestionamento ou saturação. Verificar buffers, interfaces e contadores.'),
-            ('enviados','perdas','Dados enviados e perdas','Possível congestionamento ou saturação. Verificar buffers, interfaces e contadores.'),
-            ('perdas','erros','Perdas e erros de rede','Possível problema de interface, driver ou enlace. Verificar contadores de erros.'),
-            ('cpu','iowait','CPU e espera por I/O','CPU e I/O simultaneamente anormais. Investigar pressão de processamento e armazenamento.')]
+    pares=[
+        ('iowait','iops','Espera por I/O e atividade de disco'),
+        ('ram','swap','RAM e SWAP'),
+        ('softirq','recebidos','SoftIRQ e dados recebidos'),
+        ('softirq','enviados','SoftIRQ e dados enviados'),
+        ('recebidos','perdas','Dados recebidos e perdas'),
+        ('enviados','perdas','Dados enviados e perdas'),
+        ('perdas','erros','Perdas e erros de rede'),
+        ('cpu','iowait','CPU e espera por I/O'),
+    ]
     resultados=[]
-    for a,b,titulo,hipotese in regras:
-        r=None; n=0; juntos=0; evid=[]
+    for a,b,titulo in pares:
+        r=None; n=0; juntos=0
         if a in por_nome and b in por_nome:
             p=por_nome[a].join(por_nome[b],lsuffix='_a',rsuffix='_b',how='inner'); n=len(p)
             mask=(p['anormal_a']>=.5)&(p['anormal_b']>=.5)
-            juntos=int(mask.sum()); evid=list(p.index[mask][:3])
+            juntos=int(mask.sum())
             if n>=20 and p['valor_a'].nunique()>1 and p['valor_b'].nunique()>1:
                 r=float(p['valor_a'].corr(p['valor_b']))
-        # Uma associação sem estados anormais não é, por si só, problema.
-        if n<20: conclusao='Amostra insuficiente para diagnóstico estatístico.'
-        elif juntos>=3: conclusao=hipotese
-        elif r is None: conclusao='Série constante ou variabilidade insuficiente; sem evidência de anormalidade conjunta persistente.'
-        else: conclusao='Sem evidência de anormalidade conjunta persistente pelo critério adotado.'
-        resultados.append(dict(titulo=titulo,r=r,n=n,juntos=juntos,evid=evid,conclusao=conclusao))
+        resultados.append(dict(titulo=titulo,r=r,n=n,juntos=juntos))
     return resultados
 
 # ---------------------------------------------------------------------------
@@ -384,14 +381,10 @@ def gerar_pdf(servidor, d, series, eventos, componentes, correl, inicio, fim, ar
     p('Alerta e crítico consecutivos da mesma métrica formam uma ocorrência; retorno ao normal ou lacuna interrompe o agrupamento. O fim é estimado; sem confirmação não significa normalização. Ocorrências podem começar antes do período e não equivalem a chamados ITIL.','small')
     rows=[[e['nome'],data(e['inicio'],tz,True),data(e['fim'],tz,True),tempo(e['duracao']),e['gravidade'],num(e['pico'])+' '+e['unidade'],num(e['leituras'],0),e['status']] for e in sorted(eventos,key=lambda e:e['inicio'],reverse=True)]
     table(['Métrica','Início','Fim estim.','Duração','Nível','Pico','N','Situação'],rows,[2.1,1.05,1.05,.85,.8,.9,.4,1.1])
-    h('07  Correlação e possíveis causas')
+    h('07  Correlação entre métricas')
     p('O coeficiente de Pearson (r) varia de -1 a +1 e mede associação linear. São usadas médias de 1 minuto, com pelo menos 50% das amostras esperadas por métrica no minuto, e no mínimo 20 minutos simultâneos. Não há interpolação.')
     table(['Par de métricas','Pearson r','Min. em comum','Min. anormais juntos'],[[r['titulo'],num(r['r']),num(r['n'],0),num(r['juntos'],0)] for r in correl],[3,1,1.2,1.5])
-    p('Minutos anormais juntos: pelo menos metade das leituras de cada métrica estava em alerta ou crítico no mesmo minuto. Hipóteses são geradas se houver 20 minutos comuns e pelo menos 3 minutos anormais juntos (não necessariamente consecutivos). Critérios heurísticos, não testes de causalidade.','small')
-    for r in correl:
-        if r['n']>=20 and r['juntos']>=3:
-            p(r['titulo'],'sub'); p(r['conclusao']); p('Exemplos de minutos: '+', '.join(data(t,tz,True) for t in r['evid']), 'small')
-    if not any(r['n']>=20 and r['juntos']>=3 for r in correl): p('Nenhuma hipótese atingiu o critério de coocorrência. Consulte os dados e os logs antes de concluir que não houve problemas.')
+    p('Minutos anormais juntos: pelo menos metade das leituras de cada métrica estava em alerta ou crítico no mesmo minuto. Correlação não implica causalidade.','small')
     p('IOPS é tratado como operações/s porque o agente Python divide o número de operações pelo intervalo; o cadastro SQL antigo pode estar como MB/s. As métricas de rede em KB são volume por intervalo, não contagem de pacotes.','small')
     h('08  Qualidade do monitoramento')
     p(f'Frequência configurada para este relatório: Python {args.intervalo_python}s; Java/rede {args.intervalo_java}s. Cobertura é uma estimativa do tempo com estado conhecido, não disponibilidade do servidor.')
